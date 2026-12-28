@@ -6,10 +6,11 @@ A koi pond made only of text. Water, fish and lily pads are one grid of characte
 - **Move** across it to make ripples.
 - **Drag** fast and the fish scatter.
 
-There are two versions:
+There are three pages:
 
 - `index.html` is the pond by itself.
-- `footer.html` is the pond as the footer of a made-up tea room's website. The page lifts off the water, the name lies half under it, and the nearest fish come to look at whichever link you point at.
+- `site.html` is a website for a made-up koi farm, with the pond running behind all of it. The water goes quiet under the words and comes back at the footer. The fish for sale are drawn by the same grid.
+- `under.html` has a line to drag. Left of it is the painting the characters are picked from.
 
 ## Run it
 
@@ -30,7 +31,8 @@ npm run build:site   # for mariashowalter.com/word-koi/
 | `src/koi.ts` | How a koi swims, turns, eats and gets scared |
 | `src/pond.ts` | The fish, food and lily pads together |
 | `src/hands.ts` | Tapping, moving and dragging |
-| `src/footer.ts` | The tea room page |
+| `src/site.ts` | The koi farm page |
+| `src/under.ts` | The page with the line |
 | `src/water.ts` | Ripples |
 | `src/ascii.ts` | The characters, and where each one has ink |
 | `src/render.ts` | Paints the pond small, then picks a character for every cell |

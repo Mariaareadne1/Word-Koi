@@ -175,6 +175,17 @@ export class Koi {
     if (this.depth < 0.3 && this.effort > 0.3 && this.r() < dt * 14) world.ripple(this.px[17], this.py[17], L * 0.05, 0.1 * this.effort);
   }
 
+  /** Stay in one place, facing one way, with a lazy tail. For showing a single fish. */
+  hold(x: number, y: number, facing: number, len: number, keen: number, dt: number) {
+    this.x = x; this.y = y; this.len = len; this.heading = facing; this.depth = 0;
+    this.effort += (keen - this.effort) * ease(3, dt);
+    this.phase += dt * 6.283 * (0.45 + this.effort * 1.5);
+    this.flare += (0.32 - this.effort * 0.4 - this.flare) * ease(3, dt);
+    const sway = Math.sin(this.phase * 0.21) * 0.16;
+    for (let i = 0; i < JOINTS; i++) this.ang[i] = facing + sway * Math.sin((i / JOINTS) * 3);
+    this.pose();
+  }
+
   /** Each joint swings toward where the one ahead of it just was. */
   private follow(step: number, dt: number) {
     const a = this.ang, d = SEG * this.len, k = Math.min(1, step / d);

@@ -79,24 +79,33 @@ void main(){
   o=vec4(c*a,a);
 }`;
 
+// Part of the page can ask for still, dark water so words can sit on it.
+const HUSHED = `float hushed(float y){ return hush.w*smoothstep(hush.x-hush.z,hush.x,y)*(1.-smoothstep(hush.y,hush.y+hush.z,y)); }`;
+const QUIET = `#version 300 es
+precision highp float; in vec2 uv; out vec4 o; uniform vec2 size; uniform vec4 hush;
+${HUSHED}
+void main(){ o=vec4(0,0,0,hushed(uv.y*size.y)); }`;
+
 const TOP = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o;
-uniform vec2 size; uniform float t,unit; uniform vec4 pads[${MAX_PADS}]; uniform int np; uniform vec3 food[${MAX_FOOD}]; uniform int nf; uniform sampler2D word;
+uniform vec2 size; uniform float t,unit; uniform vec4 pads[${MAX_PADS}]; uniform int np; uniform vec3 food[${MAX_FOOD}]; uniform int nf; uniform sampler2D word; uniform float wordY; uniform vec4 hush;
 ${LIGHT}
+${HUSHED}
 void main(){
   vec2 px=uv*size; vec4 c=vec4(0);
   for(int i=0;i<np;i++){ // shadows first
-    vec2 d=px-pads[i].xy-vec2(.05,.075)*unit; c.a=max(c.a,.72*(1.-smoothstep(.86,1.08,length(d)/pads[i].z))); }
+    vec2 d=px-pads[i].xy-vec2(.05,.075)*unit; c.a=max(c.a,.72*(1.-smoothstep(.86,1.08,length(d)/pads[i].z))*(1.-hushed(px.y))); }
   // A word lying in the water: solid along the top, going under toward the bottom.
-  vec2 wo=vec2(.035,.055)*unit/size; c.a=max(c.a,.6*texture(word,uv-wo).r);
-  vec4 wd=texture(word,uv); float sink=mix(1.,.34,smoothstep(.35,1.,wd.g/max(wd.r,.01)));
-  c=mix(c,vec4(vec3(1.,.82,.85)*(.96+.30*caustic(px/unit,t)),1),wd.r*sink);
+  vec2 wo=vec2(.035,.055)*unit/size; c.a=max(c.a,.6*texture(word,uv-wo-vec2(0,wordY/size.y)).r);
+  vec2 wu=uv-vec2(0,wordY/size.y); vec4 wd=texture(word,wu); float sink=mix(1.,.34,smoothstep(.35,1.,wd.g/max(wd.r,.01)));
+  c=mix(c,vec4(mix(vec3(.97,.94,.88),vec3(.97,.27,.09),smoothstep(.575,.60,fbm(wu*size/unit*2.1+11.)))*(.96+.30*caustic(px/unit,t)),1),wd.r*sink);
   for(int i=0;i<nf;i++){ float d=length(px-food[i].xy)/food[i].z; float a=1.-smoothstep(.75,1.,d);
     c=mix(c,vec4(vec3(.98,.80,.50)*(1.05-.35*d),1),a); }
+  float open=1.-hushed(px.y);
   for(int i=0;i<np;i++){
     vec2 d=px-pads[i].xy; float r=length(d)/pads[i].z; if(r>1.05)continue;
     float an=atan(d.y,d.x)-pads[i].w; an=atan(sin(an),cos(an));
-    float rim=1.+.018*sin(an*7.+float(i)); float a=1.-smoothstep(rim-.03,rim,r); a*=smoothstep(.0,.035,abs(an)*r-.10*r*r);
+    float rim=1.+.018*sin(an*7.+float(i)); float a=1.-smoothstep(rim-.03,rim,r); a*=smoothstep(.0,.035,abs(an)*r-.10*r*r)*open;
     float vein=smoothstep(.80,1.,abs(cos(an*6.5)))*smoothstep(.06,.3,r);
     vec2 n=d/pads[i].z; float lit=.50+.30*dot(n,normalize(vec2(-.6,-.8)))+.16*fbm(d/unit*7.+float(i)*9.)+.26*smoothstep(.86,.97,r)-.20*vein;
     vec3 g=mix(vec3(.40,.60,.36),vec3(.56,.62,.32),h2(vec2(float(i),3.)).x)*lit*1.12;
@@ -130,8 +139,9 @@ void main(){
 }`;
 
 const TYPE = `#version 300 es
-precision highp float; out vec4 o; uniform sampler2D pick,atlas; uniform vec2 cell; uniform float high;
+precision highp float; out vec4 o; uniform sampler2D pick,atlas; uniform vec2 cell; uniform float high,split; uniform sampler2D scene;
 void main(){
+  if(gl_FragCoord.x<split){ o=vec4(texture(scene,vec2(gl_FragCoord.x/(cell.x*float(textureSize(pick,0).x)),1.-(high-gl_FragCoord.y)/(cell.y*float(textureSize(pick,0).y)))).rgb*1.12,1); return; }
   ivec2 px=ivec2(gl_FragCoord.x,high-gl_FragCoord.y),cs=ivec2(cell),c=px/cs; ivec2 g=textureSize(pick,0);
   vec4 k=texelFetch(pick,ivec2(min(c.x,g.x-1),g.y-1-min(c.y,g.y-1)),0); int id=int(k.a*255.);
   float ink=texelFetch(atlas,ivec2(id*cs.x+px.x%cs.x,px.y%cs.y),0).r;
@@ -178,7 +188,7 @@ export class Renderer {
       for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) || 0; i < n; i++) { const k = gl.getActiveUniform(p, i)!.name.replace('[0]', ''); u[k] = gl.getUniformLocation(p, k); }
       this.prog[name] = { p, u };
     };
-    make('floor', QUAD, FLOOR, ['p']); make('fish', FISH_VS, FISH_FS, ['p', 'n', 'q']); make('top', QUAD, TOP, ['p']); make('pick', QUAD, PICK, ['p']); make('type', QUAD, TYPE, ['p']);
+    make('floor', QUAD, FLOOR, ['p']); make('fish', FISH_VS, FISH_FS, ['p', 'n', 'q']); make('quiet', QUAD, QUIET, ['p']); make('top', QUAD, TOP, ['p']); make('pick', QUAD, PICK, ['p']); make('type', QUAD, TYPE, ['p']);
     this.quad = gl.createVertexArray()!; gl.bindVertexArray(this.quad);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
@@ -210,6 +220,12 @@ export class Renderer {
     }
   }
 
+  /** Where the word sits, in pixels down from the top. */
+  wordY = 0;
+  /** Quiet water: from, to, softness, amount. */
+  hush: [number, number, number, number] = [0, 0, 1, 0];
+  /** Left of this, show the painting the characters are picked from. 0 to 1 across. */
+  split = 0;
   /** Red is the ink. Green is how far down the letter it is, so the word can sink. */
   setWord(art: HTMLCanvasElement) { const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.tex.word); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, art); }
 
@@ -251,7 +267,7 @@ export class Renderer {
     for (let i = 0; i <= 12; i++) { const k = i / 12, [x, y, nx, ny] = at(0.97 + k * (TAIL - 0.975)); tail.push([x, y, nx, ny, (0.022 + 0.082 * Math.pow(k, 0.8)) * L, k]); }
     this.strip(tail, 1);
     const body: [number, number, number, number, number, number][] = [];
-    for (let i = 0; i <= N; i++) { const s = i / N, [x, y, nx, ny] = at(s); const cap = Math.min(1, Math.sqrt(Math.max(0, s) / 0.022 + 0.05)); body.push([x, y, nx, ny, halfWidth(s) * L * cap * (1 + f.gulp * 0.16 * Math.max(0, 1 - s * 9)), s]); }
+    for (let i = 0; i <= N; i++) { const s = Math.pow(i / N, 1.7), [x, y, nx, ny] = at(s), u = 1 - Math.min(1, s / 0.05), cap = Math.sqrt(1 - u * u); body.push([x, y, nx, ny, halfWidth(s) * L * cap * (1 + f.gulp * 0.16 * Math.max(0, 1 - s * 9)), s]); }
     this.strip(body, 0);
   }
 
@@ -271,25 +287,31 @@ export class Renderer {
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     u = use('fish'); gl.uniform2fv(u.size, size); gl.uniform1f(u.t, pond.t); gl.uniform1f(u.unit, pond.unit);
     gl.bindVertexArray(this.mesh); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
-    for (const f of [...pond.fish].sort((a, b) => b.depth - a.depth)) {
+    const swim = (f: Koi) => {
       this.build(f);
       gl.bufferData(gl.ARRAY_BUFFER, this.data.subarray(0, this.n * 7), gl.STREAM_DRAW);
       gl.uniform1f(u.coat, f.coat); gl.uniform1f(u.seed, f.seed); gl.uniform1f(u.depth, f.depth); gl.uniform1f(u.gulp, Math.min(1, f.gulp * 1.6));
       const drop = (1.15 - f.depth) * f.len;
       gl.uniform1f(u.shadow, 0.62); gl.uniform2f(u.off, drop * 0.12, drop * 0.17); gl.drawArrays(gl.TRIANGLES, 0, this.n);
       gl.uniform1f(u.shadow, 0); gl.uniform2f(u.off, 0, 0); gl.drawArrays(gl.TRIANGLES, 0, this.n);
+    };
+    [...pond.fish].sort((a, b) => b.depth - a.depth).forEach(swim);
+    if (this.hush[3] > 0) {
+      const q = use('quiet'); gl.uniform2fv(q.size, size); gl.uniform4fv(q.hush, this.hush); fill();
+      use('fish'); gl.bindVertexArray(this.mesh); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
+      pond.shown.forEach(swim);
     }
     u = use('top'); gl.uniform2fv(u.size, size); gl.uniform1f(u.t, pond.t); gl.uniform1f(u.unit, pond.unit);
     gl.uniform4fv(u.pads, new Float32Array(pond.pads.flatMap((p) => [p.x, p.y, p.r, p.rot]))); gl.uniform1i(u.np, pond.pads.length);
     const food = pond.food.filter((p) => p.age > 0);
     if (food.length) gl.uniform3fv(u.food, new Float32Array(food.flatMap((p) => [p.x, p.y, pond.unit * 0.026])));
-    bind(0, 'word', u.word); gl.uniform1i(u.nf, food.length); fill();
+    bind(0, 'word', u.word); gl.uniform1f(u.wordY, this.wordY); gl.uniform4fv(u.hush, this.hush); gl.uniform1i(u.nf, food.length); fill();
 
     gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, this.pickF); gl.viewport(0, 0, this.cols, this.rows);
     u = use('pick'); bind(0, 'scene', u.scene); bind(1, 'hgt', u.hgt); bind(2, 'shape', u.shape);
     gl.uniform2f(u.grid, this.cols, this.rows); gl.uniform2fv(u.size, size); gl.uniform2fv(u.hs, hs); gl.uniform1i(u.count, CHARS.length); gl.uniform1f(u.unit, pond.unit); fill();
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.canvas.width, this.canvas.height);
-    u = use('type'); bind(0, 'pick', u.pick); bind(1, 'atlas', u.atlas); gl.uniform2f(u.cell, this.cw, this.ch); gl.uniform1f(u.high, this.canvas.height); fill();
+    u = use('type'); bind(0, 'pick', u.pick); bind(1, 'atlas', u.atlas); bind(2, 'scene', u.scene); gl.uniform1f(u.split, this.split * this.canvas.width); gl.uniform2f(u.cell, this.cw, this.ch); gl.uniform1f(u.high, this.canvas.height); fill();
   }
 }

@@ -12,6 +12,8 @@ export class Pond implements World {
   w = 1; h = 1; t = 0;
   water = new Water();
   fish: Koi[] = [];
+  /** Fish held still for showing, drawn over everything the page has quieted. */
+  shown: Koi[] = [];
   food: Pellet[] = [];
   pads: Pad[] = [];
   /** A spot the fish are curious about, such as a link under the pointer. */

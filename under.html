@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Under Word Koi</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="Drag the line to see the painting that Word Koi picks its characters from." />
+    <meta name="theme-color" content="#060c0e" />
+    <script type="module" src="/src/under.ts"></script>
+  </head>
+  <body>
+    <canvas id="pond" tabindex="0" role="img" aria-label="A koi pond. Left of the line it is a painting. Right of it, the same pond in text characters."></canvas>
+    <div id="line" role="slider" tabindex="0" aria-label="How much of the painting to show" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50"><i aria-hidden="true">&lt;&gt;</i></div>
+    <p id="fail" hidden>This pond needs WebGL 2. Try a newer browser, or turn on hardware acceleration.</p>
+  </body>
+</html>
