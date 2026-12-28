@@ -10,6 +10,8 @@ const COATS = [0, 3, 0, 1, 0, 2, 0, 3];
 
 export class Pond implements World {
   w = 1; h = 1; t = 0;
+  /** Fish turn back here instead of at the top edge. */
+  top = 0;
   water = new Water();
   fish: Koi[] = [];
   /** Fish held still for showing, drawn over everything the page has quieted. */
@@ -21,7 +23,7 @@ export class Pond implements World {
   private r = rng(20261228);
   private acc = 0;
 
-  constructor(public calm = false, private corners: 'two' | 'one' = 'two') {}
+  constructor(public calm = false, private corners: 'two' | 'one' | 'shore' = 'two') {}
 
   resize(w: number, h: number) {
     const ow = this.w, oh = this.h;
@@ -32,7 +34,7 @@ export class Pond implements World {
       const n = w * h < 420000 ? 5 : 6;
       for (let i = 0; i < n; i++) {
         const a = (i / n) * 6.28 + 0.6, k = 0.62 + 0.38 * this.r();
-        this.fish.push(new Koi(w * (0.5 + 0.34 * Math.cos(a) * k), h * (0.5 + 0.34 * Math.sin(a) * k), a + 1.9 + this.r() * 0.8,
+        this.fish.push(new Koi(w * (0.5 + 0.34 * Math.cos(a) * k), this.top + (h - this.top) * (0.5 + 0.34 * Math.sin(a) * k), a + 1.9 + this.r() * 0.8,
           len * (0.8 + 0.35 * this.r()), COATS[i], 3.1 + i * 7.7, rng(77 + i * 991)));
       }
     } else for (const f of this.fish) { f.x *= w / ow; f.y *= h / oh; f.len *= len / this.unit; }
@@ -43,9 +45,15 @@ export class Pond implements World {
     const spots = [[w + L * 0.02, L * 0.12, 0.44], [w - L * 0.5, -L * 0.02, 0.31], [w - L * 0.08, L * 0.68, 0.24], [w - L * 0.62, L * 0.42, 0.17],
       [L * 0.05, h - L * 0.1, 0.4], [L * 0.52, h + L * 0.03, 0.27], [L * 0.1, h - L * 0.66, 0.2]];
     if (this.corners === 'one') spots.splice(4, 3, ...(w > 700 ? [[w - L * 0.12, h + L * 0.02, 0.22]] : []));
+    if (this.corners === 'shore') {
+      const y = this.shore;
+spots.splice(0, spots.length, [w * 0.07, y - L * 0.5, 0.2], [w * 0.33, y - L * 0.2, 0.17], [w * 0.72, y - L * 0.55, 0.24], [w * 0.95, y - L * 0.3, 0.16], [w * 0.05, y + L * 0.42, 0.21], [w * 0.15, y + L * 0.62, 0.12], [w * 0.93, y + L * 0.4, 0.24], [w * 0.82, y + L * 0.56, 0.11], [-L * 0.02, h - L * 0.2, 0.34]);
+    }
     this.pads = spots.map(([x, y, r], i) => ({ x, y, r: r * L, rot: i * 2.4 + 0.5, hx: x, hy: y, vx: 0, vy: 0, spin: 0 }));
   }
   unit = 200;
+  /** Height of the waterline, for the page that has one. */
+  shore = 0;
 
   ripple(x: number, y: number, r: number, a: number) { this.water.poke(x, y, r, this.calm ? a * 0.4 : a); }
 

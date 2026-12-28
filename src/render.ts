@@ -159,6 +159,43 @@ export function halfWidth(s: number): number {
   return HALF[HALF.length - 1][1];
 }
 
+// The same pond under a white page. A cell is either water or paper. The name is
+// cut out of the paper at full sharpness, so the pond shows through the letters.
+const SHORE = `#version 300 es
+precision highp float; out vec4 o; uniform sampler2D pick,atlas,hgt,mask; uniform vec2 cell,hs,band; uniform float high,t,unit,shore,dpr;
+${LIGHT}
+float h1(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+void main(){
+  ivec2 px=ivec2(gl_FragCoord.x,high-gl_FragCoord.y),cs=ivec2(cell),c=px/cs; ivec2 g=textureSize(pick,0);
+  vec4 k=texelFetch(pick,ivec2(min(c.x,g.x-1),g.y-1-min(c.y,g.y-1)),0); int id=int(k.a*255.);
+  float ink=texelFetch(atlas,ivec2(id*cs.x+px.x%cs.x,px.y%cs.y),0).r;
+  vec2 at=(vec2(c)+.5)*cell/dpr,q=at/unit; float lift=texture(hgt,at/hs).r;
+  // how far under the surface this cell is, in koi lengths
+  float line=shore/unit+.15*(n1(vec2(q.x*2.1+t*.10,t*.13))-.5)+.10*(n1(vec2(q.x*7.-t*.16,t*.22))-.5)-.22*lift;
+  float d=q.y-line,grain=.62*n1(vec2(q.x*13.,q.y*21.)+vec2(t*.12,-t*.2))+.38*h1(vec2(c));
+  float wet=step(grain,smoothstep(-.10,.13,d));
+  // foam: patches of paper riding on the water, thinning out with depth
+  float foam=fbm(vec2(q.x*4.2+t*.07,q.y*9.-t*.10)); wet*=1.-step(.60+d*.75,foam+.16*h1(vec2(c)+7.));
+  vec4 m=texture(mask,vec2(gl_FragCoord.x/float(textureSize(mask,0).x),(float(px.y)-band.x)/band.y)); if(float(px.y)<band.x||float(px.y)>band.x+band.y) m=vec4(0);
+  float in_=max(wet,m.r*(1.-smoothstep(.02,.16,d)));
+  float deep=clamp(d/2.6,0.,1.);
+  vec3 ground=mix(vec3(.17,.60,.80),vec3(.05,.31,.56),smoothstep(-.05,1.,deep*1.1));
+  float hi=max(k.r,max(k.g,k.b)),sat=(hi-min(k.r,min(k.g,k.b)))/max(hi,.01);
+  // Sunlight: bright water warms the paper-blue behind it, leaves and red scales color it.
+  float hue=smoothstep(.34,.55,sat)*smoothstep(.33,.46,hi),fish=smoothstep(.80,.96,k.r/max(k.b,.01))*smoothstep(.34,.62,hi)*(1.-hue);
+  vec3 lively=k.r>k.g?vec3(1.,.36,.20)*(.45+.62*hi):k.rgb*vec3(1.12,1.18,.80)*1.25;
+  vec3 sun=ground+vec3(.24,.30,.20)*smoothstep(.30,.75,hi)*(1.-hue);
+  vec3 soft=mix(1.-(1.-sun)*(1.-k.rgb*.9),vec3(1.),fish);
+  vec3 back=mix(mix(sun,vec3(.80,.88,.92)*(.55+.45*hi),fish*.92),lively*.80,hue*.82);
+  vec3 ch=mix(soft,min(lively*1.22+.06,1.),hue); ground=back;
+  vec3 water=mix(ground,ch,ink);
+  const vec3 paper=vec3(.996,.996,.99);
+  // spray: characters in water color on the paper, just above the line
+  float spray=ink*(1.-wet)*step(grain*.9,smoothstep(-.22,.06,d))*smoothstep(-.2,0.,d)*(1.-smoothstep(.5,1.4,d));
+  vec3 dry=mix(paper,vec3(.16,.50,.68),spray*.85);
+  o=vec4(mix(mix(dry,water,in_),vec3(.07,.36,.54),m.g*(1.-smoothstep(-.02,.14,d))),1);
+}`;
+
 export class Renderer {
   private gl: WebGL2RenderingContext;
   private prog: Record<string, Prog> = {};
@@ -188,15 +225,15 @@ export class Renderer {
       for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) || 0; i < n; i++) { const k = gl.getActiveUniform(p, i)!.name.replace('[0]', ''); u[k] = gl.getUniformLocation(p, k); }
       this.prog[name] = { p, u };
     };
-    make('floor', QUAD, FLOOR, ['p']); make('fish', FISH_VS, FISH_FS, ['p', 'n', 'q']); make('quiet', QUAD, QUIET, ['p']); make('top', QUAD, TOP, ['p']); make('pick', QUAD, PICK, ['p']); make('type', QUAD, TYPE, ['p']);
+    make('floor', QUAD, FLOOR, ['p']); make('fish', FISH_VS, FISH_FS, ['p', 'n', 'q']); make('quiet', QUAD, QUIET, ['p']); make('top', QUAD, TOP, ['p']); make('pick', QUAD, PICK, ['p']); make('type', QUAD, TYPE, ['p']); make('shore', QUAD, SHORE, ['p']);
     this.quad = gl.createVertexArray()!; gl.bindVertexArray(this.quad);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     this.mesh = gl.createVertexArray()!; this.buf = gl.createBuffer()!; gl.bindVertexArray(this.mesh); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
     [2, 2, 3].forEach((size, i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, size, gl.FLOAT, false, 28, [0, 8, 16][i]); });
-    for (const k of ['scene', 'hgt', 'shape', 'pick', 'atlas', 'word']) {
+    for (const k of ['scene', 'hgt', 'shape', 'pick', 'atlas', 'word', 'mask']) {
       this.tex[k] = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D, this.tex[k]);
-      const f = k === 'scene' || k === 'hgt' || k === 'word' ? gl.LINEAR : gl.NEAREST;
+      const f = k === 'scene' || k === 'hgt' || k === 'word' || k === 'mask' ? gl.LINEAR : gl.NEAREST;
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, f); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     }
@@ -226,6 +263,10 @@ export class Renderer {
   hush: [number, number, number, number] = [0, 0, 1, 0];
   /** Left of this, show the painting the characters are picked from. 0 to 1 across. */
   split = 0;
+  /** Set to put the pond under a white page. Pixels on screen, not CSS pixels, for the band. */
+  paper: { shore: number; band: [number, number]; dpr: number } | null = null;
+  /** Red cuts the letters out of the paper, green draws their outline. */
+  setMask(art: HTMLCanvasElement) { const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.tex.mask); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, art); }
   /** Red is the ink. Green is how far down the letter it is, so the word can sink. */
   setWord(art: HTMLCanvasElement) { const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.tex.word); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, art); }
 
@@ -290,7 +331,7 @@ export class Renderer {
     const swim = (f: Koi) => {
       this.build(f);
       gl.bufferData(gl.ARRAY_BUFFER, this.data.subarray(0, this.n * 7), gl.STREAM_DRAW);
-      gl.uniform1f(u.coat, f.coat); gl.uniform1f(u.seed, f.seed); gl.uniform1f(u.depth, f.depth); gl.uniform1f(u.gulp, Math.min(1, f.gulp * 1.6));
+      gl.uniform1f(u.coat, f.coat); gl.uniform1f(u.seed, f.seed); gl.uniform1f(u.depth, this.paper ? f.depth * 0.3 : f.depth); gl.uniform1f(u.gulp, Math.min(1, f.gulp * 1.6));
       const drop = (1.15 - f.depth) * f.len;
       gl.uniform1f(u.shadow, 0.62); gl.uniform2f(u.off, drop * 0.12, drop * 0.17); gl.drawArrays(gl.TRIANGLES, 0, this.n);
       gl.uniform1f(u.shadow, 0); gl.uniform2f(u.off, 0, 0); gl.drawArrays(gl.TRIANGLES, 0, this.n);
@@ -312,6 +353,11 @@ export class Renderer {
     gl.uniform2f(u.grid, this.cols, this.rows); gl.uniform2fv(u.size, size); gl.uniform2fv(u.hs, hs); gl.uniform1i(u.count, CHARS.length); gl.uniform1f(u.unit, pond.unit); fill();
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    if (this.paper) {
+      const P = this.paper; u = use('shore'); bind(0, 'pick', u.pick); bind(1, 'atlas', u.atlas); bind(2, 'hgt', u.hgt); bind(3, 'mask', u.mask);
+      gl.uniform2f(u.cell, this.cw, this.ch); gl.uniform1f(u.high, this.canvas.height); gl.uniform2fv(u.hs, hs); gl.uniform2fv(u.band, P.band);
+      gl.uniform1f(u.t, pond.t); gl.uniform1f(u.unit, pond.unit); gl.uniform1f(u.shore, P.shore); gl.uniform1f(u.dpr, P.dpr); fill(); return;
+    }
     u = use('type'); bind(0, 'pick', u.pick); bind(1, 'atlas', u.atlas); bind(2, 'scene', u.scene); gl.uniform1f(u.split, this.split * this.canvas.width); gl.uniform2f(u.cell, this.cw, this.ch); gl.uniform1f(u.high, this.canvas.height); fill();
   }
 }

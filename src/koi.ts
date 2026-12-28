@@ -19,7 +19,7 @@ const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 const ease = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 
 export interface Pellet { x: number; y: number; vx: number; vy: number; age: number; by: Koi | null; gone: boolean }
-export interface World { w: number; h: number; t: number; fish: Koi[]; food: Pellet[]; water: Water; lure: { x: number; y: number } | null; ripple(x: number, y: number, r: number, a: number): void }
+export interface World { w: number; h: number; top: number; t: number; fish: Koi[]; food: Pellet[]; water: Water; lure: { x: number; y: number } | null; ripple(x: number, y: number, r: number, a: number): void }
 
 /**
  * One koi. It swims the way koi do: a few tail beats, then a long glide.
@@ -98,11 +98,11 @@ export class Koi {
 
     // Turn back before the edge. The margin is looser than the screen, so fish come and go.
     const ahead = L * 0.9, ax = this.x + Math.cos(this.heading) * ahead, ay = this.y + Math.sin(this.heading) * ahead, m = L * 0.1;
-    if (ax < m || ay < m || ax > world.w - m || ay > world.h - m) {
+    if (ax < m || ay < world.top + m || ax > world.w - m || ay > world.h - m) {
       // Turn along the bank toward the emptier side, not at the middle, so they don't bunch up.
       let cx = world.w - this.x * 0.7 - world.w * 0.15, cy = world.h - this.y * 0.7 - world.h * 0.15, n = 1;
       for (const o of world.fish) if (o !== this) { const d = Math.hypot(o.x - this.x, o.y - this.y) / L + 0.3; cx += (this.x + (this.x - o.x)) * 0.4 / d; cy += (this.y + (this.y - o.y)) * 0.4 / d; n += 0.4 / d; }
-      cx = clamp(cx / n, world.w * 0.12, world.w * 0.88); cy = clamp(cy / n, world.h * 0.15, world.h * 0.85);
+      cx = clamp(cx / n, world.w * 0.12, world.w * 0.88); cy = clamp(cy / n, world.top + (world.h - world.top) * 0.15, world.top + (world.h - world.top) * 0.85);
       want = this.heading + wrap(Math.atan2(cy - this.y, cx - this.x) - this.heading); agile = 1.25; work = Math.max(work, 0.35);
     }
 
