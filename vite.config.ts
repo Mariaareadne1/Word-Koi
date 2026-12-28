@@ -1,0 +1,4 @@
+import { defineConfig } from 'vite';
+// Relative by default so the build runs from any folder. `npm run build:site`
+// pins it to /word-koi/ for mariashowalter.com.
+export default defineConfig({ base: './', build: { target: 'es2022' } });
