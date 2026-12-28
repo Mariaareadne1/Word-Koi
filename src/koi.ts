@@ -19,7 +19,7 @@ const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 const ease = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 
 export interface Pellet { x: number; y: number; vx: number; vy: number; age: number; by: Koi | null; gone: boolean }
-export interface World { w: number; h: number; t: number; fish: Koi[]; food: Pellet[]; water: Water; ripple(x: number, y: number, r: number, a: number): void }
+export interface World { w: number; h: number; t: number; fish: Koi[]; food: Pellet[]; water: Water; lure: { x: number; y: number } | null; ripple(x: number, y: number, r: number, a: number): void }
 
 /**
  * One koi. It swims the way koi do: a few tail beats, then a long glide.
@@ -142,6 +142,11 @@ export class Koi {
           world.ripple(this.x, this.y, L * 0.055, 0.85);
         }
       }
+    } else if (world.lure && this.fright <= 0 && world.fish.filter((o) => o !== this && world.lure && Math.hypot(o.x - world.lure.x, o.y - world.lure.y) < Math.hypot(this.x - world.lure.x, this.y - world.lure.y)).length < 2) {
+      // Something moved up there. The two nearest come and look.
+      const dx = world.lure.x - this.x, dy = world.lure.y - this.y, d = Math.hypot(dx, dy) / L;
+      if (d > 0.3) { want = Math.atan2(dy, dx); work = d > 1 ? 0.55 : 0.3; agile = 1.4; shy *= 0.5; } else work = 0.08;
+      deep = 0.1;
     } else if (this.full > 0) deep = Math.max(deep, this.home);
 
     if (this.fright > 0) {

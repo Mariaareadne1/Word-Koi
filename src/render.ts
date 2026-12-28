@@ -81,12 +81,16 @@ void main(){
 
 const TOP = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o;
-uniform vec2 size; uniform float t,unit; uniform vec4 pads[${MAX_PADS}]; uniform int np; uniform vec3 food[${MAX_FOOD}]; uniform int nf;
+uniform vec2 size; uniform float t,unit; uniform vec4 pads[${MAX_PADS}]; uniform int np; uniform vec3 food[${MAX_FOOD}]; uniform int nf; uniform sampler2D word;
 ${LIGHT}
 void main(){
   vec2 px=uv*size; vec4 c=vec4(0);
   for(int i=0;i<np;i++){ // shadows first
     vec2 d=px-pads[i].xy-vec2(.05,.075)*unit; c.a=max(c.a,.72*(1.-smoothstep(.86,1.08,length(d)/pads[i].z))); }
+  // A word lying in the water: solid along the top, going under toward the bottom.
+  vec2 wo=vec2(.035,.055)*unit/size; c.a=max(c.a,.6*texture(word,uv-wo).r);
+  vec4 wd=texture(word,uv); float sink=mix(1.,.34,smoothstep(.35,1.,wd.g/max(wd.r,.01)));
+  c=mix(c,vec4(vec3(1.,.82,.85)*(.96+.30*caustic(px/unit,t)),1),wd.r*sink);
   for(int i=0;i<nf;i++){ float d=length(px-food[i].xy)/food[i].z; float a=1.-smoothstep(.75,1.,d);
     c=mix(c,vec4(vec3(.98,.80,.50)*(1.05-.35*d),1),a); }
   for(int i=0;i<np;i++){
@@ -180,12 +184,13 @@ export class Renderer {
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     this.mesh = gl.createVertexArray()!; this.buf = gl.createBuffer()!; gl.bindVertexArray(this.mesh); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
     [2, 2, 3].forEach((size, i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, size, gl.FLOAT, false, 28, [0, 8, 16][i]); });
-    for (const k of ['scene', 'hgt', 'shape', 'pick', 'atlas']) {
+    for (const k of ['scene', 'hgt', 'shape', 'pick', 'atlas', 'word']) {
       this.tex[k] = gl.createTexture()!; gl.bindTexture(gl.TEXTURE_2D, this.tex[k]);
-      const f = k === 'scene' || k === 'hgt' ? gl.LINEAR : gl.NEAREST;
+      const f = k === 'scene' || k === 'hgt' || k === 'word' ? gl.LINEAR : gl.NEAREST;
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, f); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, f);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     }
+    gl.bindTexture(gl.TEXTURE_2D, this.tex.word); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
     this.sceneF = gl.createFramebuffer()!; this.pickF = gl.createFramebuffer()!;
   }
 
@@ -204,6 +209,9 @@ export class Renderer {
       gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.tex[k], 0);
     }
   }
+
+  /** Red is the ink. Green is how far down the letter it is, so the word can sink. */
+  setWord(art: HTMLCanvasElement) { const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.tex.word); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, art); }
 
   private vert(x: number, y: number, nx: number, ny: number, s: number, v: number, kind: number) {
     const o = this.n++ * 7, d = this.data;
@@ -275,7 +283,7 @@ export class Renderer {
     gl.uniform4fv(u.pads, new Float32Array(pond.pads.flatMap((p) => [p.x, p.y, p.r, p.rot]))); gl.uniform1i(u.np, pond.pads.length);
     const food = pond.food.filter((p) => p.age > 0);
     if (food.length) gl.uniform3fv(u.food, new Float32Array(food.flatMap((p) => [p.x, p.y, pond.unit * 0.026])));
-    gl.uniform1i(u.nf, food.length); fill();
+    bind(0, 'word', u.word); gl.uniform1i(u.nf, food.length); fill();
 
     gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, this.pickF); gl.viewport(0, 0, this.cols, this.rows);
     u = use('pick'); bind(0, 'scene', u.scene); bind(1, 'hgt', u.hgt); bind(2, 'shape', u.shape);

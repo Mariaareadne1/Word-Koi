@@ -7,6 +7,7 @@
 
 All code here was written for this project. Nothing was copied from either.
 
-## Font
+## Fonts
 
 - **IBM Plex Mono** by IBM, SIL Open Font License 1.1, through Fontsource. The license is in `public/font-license.txt` and ships with the build.
+- **Gabarito** by The Gabarito Project Authors, SIL Open Font License 1.1, through Fontsource. Used on the tea room page. The license is in `public/font-license-gabarito.txt`.

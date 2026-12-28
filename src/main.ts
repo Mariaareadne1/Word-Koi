@@ -1,5 +1,6 @@
 import '@fontsource/ibm-plex-mono/latin-600.css';
 import './style.css';
+import { hands } from './hands';
 import { Pond } from './pond';
 import { Renderer } from './render';
 
@@ -21,20 +22,7 @@ async function start() {
   canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
   canvas.addEventListener('webglcontextrestored', () => { view.init(); fit(); });
 
-  let last: { x: number; y: number; t: number } | null = null, down = false, moved = 0;
-  canvas.addEventListener('pointerdown', (e) => { down = true; moved = 0; last = { x: e.clientX, y: e.clientY, t: e.timeStamp }; try { canvas.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } });
-  canvas.addEventListener('pointermove', (e) => {
-    if (!e.isPrimary) return;
-    if (last) {
-      const dx = e.clientX - last.x, dy = e.clientY - last.y;
-      moved += Math.hypot(dx, dy);
-      if (!down || moved > 10) pond.stir(e.clientX, e.clientY, dx, dy, (e.timeStamp - last.t) / 1000, down);
-    }
-    last = { x: e.clientX, y: e.clientY, t: e.timeStamp };
-  });
-  canvas.addEventListener('pointerup', (e) => { if (down && moved <= 10) pond.feed(e.clientX, e.clientY); down = false; });
-  canvas.addEventListener('pointercancel', () => { down = false; last = null; });
-  canvas.addEventListener('pointerleave', () => { last = null; });
+  hands(canvas, pond);
   addEventListener('keydown', (e) => {
     if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); pond.feed(pond.w * (0.3 + 0.4 * Math.random()), pond.h * (0.3 + 0.4 * Math.random())); }
   });

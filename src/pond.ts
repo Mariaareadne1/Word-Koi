@@ -14,10 +14,12 @@ export class Pond implements World {
   fish: Koi[] = [];
   food: Pellet[] = [];
   pads: Pad[] = [];
+  /** A spot the fish are curious about, such as a link under the pointer. */
+  lure: { x: number; y: number } | null = null;
   private r = rng(20261228);
   private acc = 0;
 
-  constructor(public calm = false) {}
+  constructor(public calm = false, private corners: 'two' | 'one' = 'two') {}
 
   resize(w: number, h: number) {
     const ow = this.w, oh = this.h;
@@ -38,6 +40,7 @@ export class Pond implements World {
     // Pads keep to two corners so the water stays open.
     const spots = [[w + L * 0.02, L * 0.12, 0.44], [w - L * 0.5, -L * 0.02, 0.31], [w - L * 0.08, L * 0.68, 0.24], [w - L * 0.62, L * 0.42, 0.17],
       [L * 0.05, h - L * 0.1, 0.4], [L * 0.52, h + L * 0.03, 0.27], [L * 0.1, h - L * 0.66, 0.2]];
+    if (this.corners === 'one') spots.splice(4, 3, ...(w > 700 ? [[w - L * 0.12, h + L * 0.02, 0.22]] : []));
     this.pads = spots.map(([x, y, r], i) => ({ x, y, r: r * L, rot: i * 2.4 + 0.5, hx: x, hy: y, vx: 0, vy: 0, spin: 0 }));
   }
   unit = 200;

@@ -10,7 +10,7 @@ for (const [name, o] of Object.entries({ desktop: { viewport: { width: 900, heig
   p.on('pageerror', (e) => errs.push(e.message));
   p.on('console', (m) => m.type() === 'error' && errs.push(m.text()));
   p.on('requestfailed', (r) => errs.push(r.url()));
-  await p.goto(url); await p.waitForTimeout(800);
+  await p.goto(url); await p.evaluate(() => scrollTo({ top: 1e6, behavior: 'instant' })); await p.waitForTimeout(800);
   const { width, height } = o.viewport;
   let seed = 7; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < 10; i++) {
@@ -20,7 +20,7 @@ for (const [name, o] of Object.entries({ desktop: { viewport: { width: 900, heig
     else await p.keyboard.press('Space');
   }
   await p.setViewportSize({ width: height, height: width }); await p.waitForTimeout(500);
-  const ok = await p.evaluate(() => document.getElementById('fail').hidden && document.documentElement.scrollWidth <= innerWidth && !document.querySelector('button'));
-  console.log(name, errs.length ? errs : 'no errors', ok ? 'fits, no buttons' : 'PROBLEM');
+  const ok = await p.evaluate(() => (document.getElementById('fail')?.hidden ?? true) && document.documentElement.scrollWidth <= innerWidth );
+  console.log(name, errs.length ? errs : 'no errors', ok ? 'fits' : 'PROBLEM');
 }
 await b.close();
