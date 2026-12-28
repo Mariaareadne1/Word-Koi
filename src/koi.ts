@@ -1,359 +1,197 @@
-import { coat, type Coat, type RGB, type Variety } from './varieties';
-import { graphemes, hash, isEmoji, rng } from './text';
+import type { Water } from './water';
 
-export interface Glyph {
-  ch: string;
-  emoji: boolean;
-  part: 'body' | 'tail' | 'fin' | 'eye';
-  s: number; // along the body, 0 nose to 1 tail root
-  v: number; // sideways, in body lengths
-  k: number; // strand (-1..1) for tail and fins
-  q: number; // 0..1 along a strand
-  side: number;
-  size: number; // in body lengths
-  color: RGB;
-  alpha: number;
-  gap: boolean; // a separator that food can replace
-  // live state
-  ox: number; oy: number; vx: number; vy: number; or: number; vr: number;
-  x: number; y: number;
-  // place in the big written word
-  tx: number; ty: number; ts: number; ta: number; delay: number;
+export const JOINTS = 22; // nose to the tip of the tail fin
+export const TAIL = 1.3; // the tail fin ends this many body lengths from the nose
+const SEG = TAIL / (JOINTS - 1);
+
+export type Rng = () => number;
+export function rng(seed: number): Rng {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
-
-const NB = 20;
-const NT = 9;
-const N = NB + NT;
-export const BODY = 0.74; // share of the length that is body, the rest is tail
-
+export const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
-const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+const ease = (rate: number, dt: number) => 1 - Math.exp(-rate * dt);
 
-/** Half width of a koi seen from above, in body lengths. */
-export function halfWidth(s: number): number {
-  const W = 0.112;
-  if (s <= 0) return 0;
-  if (s < 0.33) return W * Math.pow(1 - Math.pow(1 - s / 0.33, 2.3), 0.62);
-  const x = (s - 0.33) / 0.67;
-  return W * (0.17 + 0.83 * (0.5 + 0.5 * Math.cos(Math.PI * Math.pow(x, 1.06))));
-}
+export interface Pellet { x: number; y: number; vx: number; vy: number; age: number; by: Koi | null; gone: boolean }
+export interface World { w: number; h: number; t: number; fish: Koi[]; food: Pellet[]; water: Water; ripple(x: number, y: number, r: number, a: number): void }
 
-export type Advance = (ch: string) => number;
+/**
+ * One koi. It swims the way koi do: a few tail beats, then a long glide.
+ * The nose leads, each joint follows the one before it, and the tail beat is a
+ * wave that travels down the body and grows toward the tail.
+ */
+export class Koi {
+  /** Direction each piece of the spine points, nose first. */
+  ang = new Float32Array(JOINTS);
+  px = new Float32Array(JOINTS);
+  py = new Float32Array(JOINTS);
+  speed = 0; // body lengths per second
+  turn = 0; // radians per second
+  effort = 0; // how hard the tail is working, 0 to 1
+  phase = 0;
+  depth: number; // 0 at the surface, 1 near the bottom
+  flare = 0.4; // how far the side fins are open
+  gulp = 0;
+  target: Pellet | null = null;
+  private beat = 0; private beating = false; private wander: number; private notice = -1; private full = 0;
+  private fright = 0; private frightDir = 0; private home: number;
 
-function blank(): Pick<Glyph, 'ox' | 'oy' | 'vx' | 'vy' | 'or' | 'vr' | 'x' | 'y' | 'tx' | 'ty' | 'ts' | 'ta' | 'delay'> {
-  return { ox: 0, oy: 0, vx: 0, vy: 0, or: 0, vr: 0, x: NaN, y: NaN, tx: 0, ty: 0, ts: 1, ta: 0, delay: 0 };
-}
+  constructor(public x: number, public y: number, public heading: number, public len: number, public coat: number, public seed: number, private r: Rng) {
+    this.home = this.depth = 0.15 + 0.75 * r();
+    this.wander = r() * 100;
+    this.phase = r() * 6.28;
+    this.beat = r() * 2;
+    this.speed = 0.25;
+    this.ang.fill(heading);
+    this.pose();
+  }
 
-/** Sets the word as running text along the back, then down every fin. */
-export function layout(word: string, c: Coat, advance: Advance): Glyph[] {
-  const letters = graphemes(word);
-  const out: Glyph[] = [];
-  const g = 0.0365;
-  const dy = g * 1.0;
-  const rnd = rng(hash(word) ^ 77);
-  const add = (p: Partial<Glyph> & Pick<Glyph, 'ch' | 'part' | 'size' | 'color' | 'alpha'>) =>
-    out.push({ emoji: isEmoji(p.ch), s: 0, v: 0, k: 0, q: 0, side: 0, gap: false, ...blank(), ...p });
+  get size() { return this.len * (1 - 0.16 * this.depth); }
 
-  // Rows of type. Row 0 is the dorsal line.
-  for (let r = -3; r <= 3; r++) {
-    const v = r * dy;
-    let i = r === 0 ? 0 : Math.floor(rnd() * letters.length);
-    let s = 0.03;
-    while (s < 1) {
-      const gap = i === letters.length;
-      const ch = gap ? '·' : letters[i];
-      const adv = (advance(ch) * g * 1.02) / BODY;
-      const mid = s + adv / 2;
-      if (halfWidth(mid) > Math.abs(v) + g * 0.36 && mid < 0.985) {
-        const t = v / halfWidth(mid);
-        const ridge = r === 0 && mid > 0.36 && mid < 0.72 ? 1.12 : 1;
-        add({ ch, part: 'body', s: mid, v, size: g * ridge, color: c.color(mid, t), alpha: 1, gap });
+  scare(x: number, y: number) {
+    this.frightDir = Math.atan2(this.y - y, this.x - x) + (this.r() - 0.5) * 0.9;
+    this.fright = 0.45 + this.r() * 0.35;
+    this.drop();
+    this.full = Math.max(this.full, 1.2);
+  }
+
+  private drop() { if (this.target?.by === this) this.target.by = null; this.target = null; this.notice = -1; }
+
+  private seek(world: World, dt: number) {
+    if (this.target && (this.target.gone || this.target.by !== this)) this.drop();
+    this.full = Math.max(0, this.full - dt);
+    if (this.target || this.full > 0 || this.fright > 0) return;
+    let best: Pellet | null = null, score = Infinity;
+    for (const p of world.food) {
+      if (p.gone || p.by) continue;
+      const dx = p.x - this.x, dy = p.y - this.y;
+      const d = Math.hypot(dx, dy) / this.len + Math.abs(wrap(Math.atan2(dy, dx) - this.heading)) * 0.5;
+      if (d < score) { score = d; best = p; }
+    }
+    if (!best) { this.notice = -1; return; }
+    // Nearer fish notice first. Nobody reacts on the same frame.
+    if (this.notice < 0) this.notice = 0.15 + score * 0.22 + this.r() * 0.7;
+    this.notice -= dt;
+    if (this.notice <= 0) { this.target = best; best.by = this; }
+  }
+
+  update(world: World, dt: number) {
+    const L = this.len;
+    this.seek(world, dt);
+    this.wander += dt * 0.23;
+    let want = this.heading + Math.sin(this.wander * 2.1 + this.seed) * 0.5 + Math.sin(this.wander * 0.83 + this.seed * 2.7) * 0.55;
+    let work: number, deep = this.home + 0.12 * Math.sin(this.wander + this.seed), agile = 1;
+
+    // Glide and beat.
+    this.beat -= dt;
+    if (this.beat <= 0) {
+      this.beating = !this.beating;
+      this.beat = this.beating ? 0.7 + this.r() * 1.1 : 1.1 + this.r() * 2.2;
+    }
+    work = this.beating ? 0.5 : 0.1;
+
+    // Turn back before the edge. The margin is looser than the screen, so fish come and go.
+    const ahead = L * 0.9, ax = this.x + Math.cos(this.heading) * ahead, ay = this.y + Math.sin(this.heading) * ahead, m = L * 0.1;
+    if (ax < m || ay < m || ax > world.w - m || ay > world.h - m) {
+      // Turn along the bank toward the emptier side, not at the middle, so they don't bunch up.
+      let cx = world.w - this.x * 0.7 - world.w * 0.15, cy = world.h - this.y * 0.7 - world.h * 0.15, n = 1;
+      for (const o of world.fish) if (o !== this) { const d = Math.hypot(o.x - this.x, o.y - this.y) / L + 0.3; cx += (this.x + (this.x - o.x)) * 0.4 / d; cy += (this.y + (this.y - o.y)) * 0.4 / d; n += 0.4 / d; }
+      cx = clamp(cx / n, world.w * 0.12, world.w * 0.88); cy = clamp(cy / n, world.h * 0.15, world.h * 0.85);
+      want = this.heading + wrap(Math.atan2(cy - this.y, cx - this.x) - this.heading); agile = 1.25; work = Math.max(work, 0.35);
+    }
+
+    // Give each other room.
+    let shy = 0;
+    const midX = this.px[7], midY = this.py[7];
+    for (const o of world.fish) {
+      if (o === this) continue;
+      for (const j of [1, 7, 13]) {
+        const dx = this.x - o.px[j], dy = this.y - o.py[j], d = Math.hypot(dx, dy) / L;
+        if (d < 0.75) shy += Math.sign(wrap(Math.atan2(dy, dx) - this.heading) || 1) * (0.75 - d) * 1.5;
       }
-      s += adv;
-      i = gap ? 0 : i + 1;
+      const d = Math.hypot(midX - o.px[7], midY - o.py[7]) / L;
+      if (d < 0.6) deep += (this.home > o.home || (this.home === o.home && this.seed > o.seed) ? 1 : -1) * (0.6 - d) * 0.9;
     }
-  }
-  // Small type following the silhouette gives a clean edge.
-  for (const side of [-1, 1]) {
-    let s = 0.022;
-    let i = 0;
-    while (s < 0.985) {
-      const ch = letters[i % letters.length];
-      const size = g * 0.56;
-      // Step by arc length, so letters do not pile up around the nose.
-      const slope = (halfWidth(s + 0.004) - halfWidth(s)) / (0.004 * BODY);
-      const adv = (advance(ch) * size) / BODY / Math.hypot(1, slope);
-      const m = s + adv / 2;
-      add({ ch, part: 'body', s: m, v: side * halfWidth(m) * 0.985, size, color: c.color(m, side), alpha: 0.95, k: side * Math.atan(slope) });
-      s += adv;
-      i++;
-    }
-  }
-  // Tail.
-  const strands = 9;
-  for (let j = 0; j < strands; j++) {
-    const k = (j / (strands - 1)) * 2 - 1;
-    const reach = 0.62 + 0.38 * Math.pow(Math.abs(k), 1.3);
-    let d = 0.0;
-    let i = j;
-    while (d < reach) {
-      const ch = letters[i++ % letters.length];
-      const size = g * (0.74 - 0.2 * d);
-      const adv = Math.max(0.045, (advance(ch) * size) / (1 - BODY));
-      add({ ch, part: 'tail', k, q: d + adv / 2, size, color: d < 0.12 ? c.color(0.97, k) : c.fin, alpha: 0.96 - 0.62 * Math.pow(d / reach, 1.4) });
-      d += adv;
-    }
-  }
-  // Pectoral fins, then the small pelvic pair.
-  for (const [at, n, len] of [[0.27, 6, 0.135], [0.6, 4, 0.07]] as const)
-    for (const side of [-1, 1])
-      for (let j = 0; j < n; j++) {
-        const k = j / (n - 1);
-        const L = len * (1 - 0.42 * k * k);
-        let d = 0.012;
-        let i = j;
-        while (d < L) {
-          const ch = letters[i++ % letters.length];
-          const size = g * 0.54;
-          add({ ch, part: 'fin', side, s: at, k, q: d, size, color: c.fin, alpha: 0.92 - 0.6 * (d / len) });
-          d += advance(ch) * size;
+
+    const p = this.target;
+    if (p) {
+      const nose = Math.hypot(p.x - this.x, p.y - this.y) / L;
+      const off = wrap(Math.atan2(p.y - this.y, p.x - this.x) - this.heading);
+      want = this.heading + off;
+      shy *= clamp(nose - 0.2, 0, 0.6);
+      agile = 1.7;
+      // Swim over, then stop beating and drift the last stretch with the fins out.
+      work = nose > 1.1 ? 0.8 : nose > 0.45 ? 0.32 : 0.14;
+      if (Math.abs(off) > 1.1 && nose < 0.7) work = 0.3;
+      if (nose < 1.4) deep = 0;
+      if (nose < 0.13 && Math.abs(off) < 0.9 && this.depth < 0.28) {
+        // Koi don't bite. They open up and pull the water in.
+        this.gulp = Math.max(this.gulp, 0.4);
+        const k = ease(16, dt);
+        p.x += (this.x - p.x) * k; p.y += (this.y - p.y) * k;
+        if (nose < 0.045) {
+          p.gone = true; this.gulp = 1; this.drop();
+          this.full = 0.5 + this.r() * 1.6;
+          this.beating = false; this.beat = 0.5 + this.r() * 0.6;
+          world.ripple(this.x, this.y, L * 0.055, 0.85);
         }
       }
-  const eye: RGB = [0.05, 0.07, 0.1];
-  for (const side of [-1, 1]) add({ ch: '•', part: 'eye', s: 0.105, v: side * halfWidth(0.105) * 0.78, size: g * 1.35, color: eye, alpha: 1 });
-  return out;
-}
+    } else if (this.full > 0) deep = Math.max(deep, this.home);
 
-export interface World {
-  w: number; h: number; t: number; calm: number;
-  food: { x: number; y: number; ch: string; age: number; gone: boolean }[];
-  fish: Koi[];
-  bottom: number; // height taken by the controls
-  ripple(x: number, y: number, r: number, a: number): void;
-}
-
-export class Koi {
-  coat: Coat;
-  glyphs: Glyph[];
-  L: number;
-  base: number;
-  x = 0; y = 0; a = 0; speed = 0;
-  px = new Float32Array(N); py = new Float32Array(N);
-  ex = new Float32Array(N); ey = new Float32Array(N); ea = new Float32Array(N);
-  phase: number;
-  beat = 0.4;
-  fright = 0;
-  full = 0;
-  loose = 0;
-  gulps: { at: number; ch: string }[] = [];
-  /** 1 while the letters are gathered into the written word. */
-  home = 0;
-  /** Middle of its word on screen, and the word's width. */
-  anchor: [number, number, number] = [0, 0, 0];
-  letters: { ch: string; x: number; y: number; size: number }[] = [];
-  wander: number;
-  rnd: () => number;
-
-  constructor(public word: string, variety: Variety, length: number, advance: Advance, seed: number) {
-    this.coat = coat(word, variety);
-    this.glyphs = layout(word, this.coat, advance);
-    this.rnd = rng(hash(word) + seed * 7919);
-    this.base = this.L = length * (0.88 + 0.24 * this.rnd());
-    this.phase = this.rnd() * 6.28;
-    this.wander = this.rnd() * 100;
-  }
-
-  place(x: number, y: number, a: number) {
-    this.x = x + Math.cos(a) * this.L * 0.42;
-    this.y = y + Math.sin(a) * this.L * 0.42;
-    this.a = a;
-    const seg = this.seg();
-    for (let i = 0; i < N; i++) {
-      this.px[i] = this.x - Math.cos(a) * seg * i;
-      this.py[i] = this.y - Math.sin(a) * seg * i;
+    if (this.fright > 0) {
+      this.fright -= dt; want = this.frightDir; work = 1; agile = 3.2; deep = Math.max(deep, 0.75); shy = 0;
     }
+
+    // Tail beats push, water slows. A glide loses about half its speed in a second.
+    this.effort += (work - this.effort) * ease(work > this.effort ? 5 : 2.6, dt);
+    this.speed += (this.effort * this.effort * 1.9 + this.effort * 0.22 - this.speed * (0.75 + this.flare * 0.35)) * dt;
+    // Slow fish can only turn slowly, and turns build up instead of snapping.
+    const limit = (0.35 + this.speed * 1.9) * agile;
+    const aim = clamp(wrap(want - this.heading) * 1.7 * agile + shy, -limit, limit);
+    this.turn += (aim - this.turn) * ease(this.fright > 0 ? 12 : 3.4, dt);
+    this.heading = wrap(this.heading + this.turn * dt);
+    this.depth += (clamp(deep, 0, 1) - this.depth) * ease(p ? 1.7 : 0.7, dt);
+    this.phase += dt * 6.283 * (0.55 + this.effort * 2.3);
+    this.flare += (clamp(0.95 - this.effort * 1.5 + Math.abs(this.turn) * 0.25, 0.08, 1) - this.flare) * ease(3, dt);
+    this.gulp = Math.max(0, this.gulp - dt * 2.6);
+
+    const step = this.speed * L * dt;
+    this.x += Math.cos(this.heading) * step;
+    this.y += Math.sin(this.heading) * step;
+    this.follow(step, dt);
     this.pose();
+    // Fish near the top leave a wake where the tail sweeps.
+    if (this.depth < 0.3 && this.effort > 0.3 && this.r() < dt * 14) world.ripple(this.px[17], this.py[17], L * 0.05, 0.1 * this.effort);
   }
 
-  private seg() { return (this.L * BODY) / (NB - 1); }
-
-  scare(x: number, y: number, amount: number) {
-    const d = Math.hypot(this.x - x, this.y - y);
-    if (d > this.L * 1.5) return;
-    this.fright = Math.min(1, Math.max(this.fright, amount * (1 - d / (this.L * 1.6))));
-    this.fleeFrom = [x, y];
-  }
-  private fleeFrom: [number, number] = [0, 0];
-
-  step(dt: number, w: World) {
-    const { L } = this;
-    this.L += (this.base * (1 + 0.3 * this.full) - this.L) * Math.min(1, dt * 2);
-    let dx = 0, dy = 0;
-    let want = L * (0.2 + 0.09 * Math.sin(w.t * 0.45 + this.wander));
-    let turn = 1.15;
-
-    // Curious drift.
-    const drift = this.a + Math.sin(w.t * 0.37 + this.wander) * 0.7 + Math.sin(w.t * 0.83 + this.wander * 2.1) * 0.45;
-    dx += Math.cos(drift); dy += Math.sin(drift);
-
-    // Soft shore. Fish may slip half out of view, never fully.
-    const mx = Math.min(w.w * 0.22, L * 0.7), my = Math.min((w.h - w.bottom) * 0.24, L * 0.62), H = w.h - w.bottom;
-    const push = (d: number, m: number) => Math.pow(clamp((m - d) / m, 0, 1.6), 1.5) * 2.6;
-    const wall = [push(this.x, mx) - push(w.w - this.x, mx), push(this.y, my) - push(H - this.y, my)];
-    dx += wall[0]; dy += wall[1];
-    turn += Math.hypot(wall[0], wall[1]) * 0.7;
-
-    for (const o of w.fish) {
-      if (o === this) continue;
-      // Keep the front half of this fish clear of the middle of others.
-      const ox = o.px[7], oy = o.py[7];
-      const ddx = this.x - ox, ddy = this.y - oy, d = Math.hypot(ddx, ddy) + 1;
-      const r = (L + o.L) * 0.42;
-      if (d < r) { const f = ((1 - d / r) * 1.7) / d; dx += ddx * f; dy += ddy * f; }
-    }
-
-    // Food.
-    let best: World['food'][number] | null = null, bd = L * 3.2;
-    for (const f of w.food) {
-      if (f.gone || f.age < 0.25) continue;
-      const d = Math.hypot(f.x - this.x, f.y - this.y);
-      if (d < bd) { bd = d; best = f; }
-    }
-    this.mouth = 0;
-    if (best && this.fright < 0.2 && this.home === 0) {
-      const f = 3.4;
-      dx = dx * 0.35 + ((best.x - this.x) / bd) * f;
-      dy = dy * 0.35 + ((best.y - this.y) / bd) * f;
-      const off = Math.abs(wrap(Math.atan2(best.y - this.y, best.x - this.x) - this.a));
-      want = L * (off > 1 ? 0.3 : 0.72) * smooth(-L * 0.12, L * 0.4, bd);
-      turn = 3;
-      this.mouth = smooth(L * 0.3, L * 0.05, bd);
-      if (bd < L * 0.055 + 3) this.eat(best, w);
-    }
-
-    if (this.fright > 0.02) {
-      const fx = this.x - this.fleeFrom[0], fy = this.y - this.fleeFrom[1], d = Math.hypot(fx, fy) + 1;
-      dx += (fx / d) * 5 * this.fright; dy += (fy / d) * 5 * this.fright;
-      want += L * 2.1 * this.fright;
-      turn += 6 * this.fright;
-      this.fright *= Math.exp(-dt * 1.5);
-    } else this.fright = 0;
-
-    want *= w.calm;
-    this.speed += (want - this.speed) * Math.min(1, dt * (want > this.speed ? 3.2 : 1.3));
-    const da = wrap(Math.atan2(dy, dx) - this.a);
-    // A fish cannot pivot in place: turning is tied to how fast it swims.
-    const grip = clamp(this.speed / (L * 0.2), 0.25, 1);
-    this.a += clamp(da * 1.8, -turn, turn) * grip * dt;
-    this.x += Math.cos(this.a) * this.speed * dt;
-    this.y += Math.sin(this.a) * this.speed * dt;
-
-    // Beat, then glide.
-    const effort = clamp(this.speed / L, 0.05, 2) * 0.55 + Math.abs(da) * 0.1 + 0.07;
-    this.beat += (clamp(effort * (0.8 + 0.4 * Math.sin(w.t * 0.8 + this.wander)), 0.12, 0.85) - this.beat) * Math.min(1, dt * 3);
-    this.phase += dt * (1.9 + 5.8 * this.speed / L) * (0.5 + 0.5 * w.calm);
-
-    this.follow();
-    this.pose();
-    for (const g of this.gulps) g.at += dt * 0.75;
-    while (this.gulps.length && this.gulps[0].at > 1.1) this.gulps.shift();
-    if (this.speed > L * 0.55) w.ripple(this.x, this.y, L * 0.05, -0.05 * (this.speed / L));
-  }
-
-  mouth = 0;
-
-  private eat(f: World['food'][number], w: World) {
-    f.gone = true;
-    this.full = Math.min(1, this.full + 0.09);
-    this.gulps.push({ at: 0.04, ch: f.ch });
-    // What it ate becomes part of what it says.
-    const gaps = this.glyphs.filter((g) => g.gap && g.ch === '·');
-    if (gaps.length) {
-      const g = gaps[Math.floor(this.rnd() * gaps.length)];
-      g.ch = f.ch;
-    }
-    w.ripple(f.x, f.y, 10, -0.9);
-  }
-
-  /** The body follows the path of the head, with a limit on how hard it can bend. */
-  private follow() {
-    const seg = this.seg();
-    this.px[0] = this.x; this.py[0] = this.y;
-    let prev = this.a;
-    for (let i = 1; i < N; i++) {
-      const max = i < NB ? 0.085 : 0.16;
-      let a = Math.atan2(this.py[i - 1] - this.py[i], this.px[i - 1] - this.px[i]);
-      a = prev + clamp(wrap(a - prev), -max, max);
-      this.px[i] = this.px[i - 1] - Math.cos(a) * seg;
-      this.py[i] = this.py[i - 1] - Math.sin(a) * seg;
-      prev = a;
+  /** Each joint swings toward where the one ahead of it just was. */
+  private follow(step: number, dt: number) {
+    const a = this.ang, d = SEG * this.len, k = Math.min(1, step / d);
+    a[0] = this.heading;
+    for (let i = 1; i < JOINTS; i++) {
+      let diff = wrap(a[i - 1] - a[i]);
+      diff *= 1 - Math.min(1, k + 1.1 * dt); // muscle straightens the body even at rest
+      const most = 0.05 + 0.13 * (i / JOINTS);
+      a[i] = wrap(a[i - 1] - clamp(diff, -most, most));
     }
   }
 
-  /** Adds the swimming wave on top of the followed path. */
+  /** Lay out the joints, with the tail beat added on top. */
   private pose() {
-    for (let i = 0; i < N; i++) {
-      const s = i / (NB - 1);
-      const j = Math.min(N - 1, i + 1), h = Math.max(0, i - 1);
-      const a = Math.atan2(this.py[h] - this.py[j], this.px[h] - this.px[j]);
-      const amp = this.L * 0.105 * this.beat * (0.1 + 0.16 * s + 0.74 * s * s);
-      const o = Math.sin(this.phase - s * 4.4) * amp;
-      this.ex[i] = this.px[i] - Math.sin(a) * o;
-      this.ey[i] = this.py[i] + Math.cos(a) * o;
+    const d = SEG * this.size, amp = 0.1 + this.effort * 0.9;
+    let x = this.x, y = this.y;
+    for (let i = 0; i < JOINTS; i++) {
+      const s = i * SEG;
+      const wave = Math.sin(this.phase - s * 5.4) * amp * (0.07 + 0.62 * s * s * (s > 1 ? 1.1 : 1));
+      this.px[i] = x; this.py[i] = y;
+      const a = this.ang[i] + wave * 0.8;
+      x -= Math.cos(a) * d; y -= Math.sin(a) * d;
     }
-    for (let i = 0; i < N; i++) {
-      const j = Math.min(N - 1, i + 1), h = Math.max(0, i - 1);
-      this.ea[i] = Math.atan2(this.ey[h] - this.ey[j], this.ex[h] - this.ex[j]);
-    }
-  }
-
-  /** Point on the living body: s along (can run past 1 into the tail), v sideways. */
-  at(s: number, v: number, out: number[]) {
-    const f = clamp(s * (NB - 1), -0.6, N - 1.001);
-    const i = Math.max(0, Math.floor(f)), u = f - i;
-    const a = this.ea[i] + wrap(this.ea[i + 1] - this.ea[i]) * u;
-    out[0] = this.ex[i] + (this.ex[i + 1] - this.ex[i]) * u - Math.sin(a) * v;
-    out[1] = this.ey[i] + (this.ey[i + 1] - this.ey[i]) * u + Math.cos(a) * v;
-    out[2] = a;
-    return out;
-  }
-
-  private tmp = [0, 0, 0];
-  /** Where a letter wants to be on the fish. out = x, y, angle, scale */
-  target(g: Glyph, out: number[]) {
-    const { L, tmp } = this;
-    let scale = 1;
-    if (g.part === 'tail') {
-      const s = 1 + (g.q * (1 - BODY)) / BODY - 0.02;
-      const open = 0.02 + 0.115 * Math.pow(g.q, 0.75) * (1.12 - 0.35 * clamp(this.speed / L, 0, 1));
-      const flutter = Math.sin(this.phase * 1.0 - 5.2 - g.q * 2.6 + g.k * 0.9) * 0.02 * g.q;
-      this.at(s, (g.k * open + flutter) * L, tmp);
-      out[0] = tmp[0]; out[1] = tmp[1];
-      out[2] = tmp[2] + Math.PI - g.k * 0.32 * (1 - g.q * 0.5);
-    } else if (g.part === 'fin') {
-      const big = g.s < 0.4;
-      this.at(g.s, g.side * halfWidth(g.s) * L * 0.9, tmp);
-      const scull = Math.sin(this.phase * 0.55 + (big ? 0 : 1.4) + g.side * 0.5) * 0.2;
-      const tuck = clamp(this.speed / L, 0, 1.4) * 0.45;
-      const fan = (big ? 1.18 : 0.8) - tuck + scull - g.k * (0.92 - tuck * 0.35);
-      const bend = g.q * (big ? 2.6 : 3); // tips trail behind
-      const dir = tmp[2] + Math.PI - g.side * (fan - bend * 0.5);
-      out[0] = tmp[0] + Math.cos(dir) * g.q * L;
-      out[1] = tmp[1] + Math.sin(dir) * g.q * L;
-      out[2] = dir;
-    } else {
-      this.at(g.s, g.v * L, tmp);
-      out[0] = tmp[0]; out[1] = tmp[1];
-      // Type starts at the nose, so a koi heading left reads the right way up.
-      out[2] = tmp[2] + Math.PI - g.k;
-      if (g.s < 0.09 && this.mouth) {
-        out[0] += Math.cos(tmp[2]) * this.mouth * L * 0.012 * (1 - g.s / 0.09);
-        out[1] += Math.sin(tmp[2]) * this.mouth * L * 0.012 * (1 - g.s / 0.09);
-      }
-      for (const m of this.gulps) { const d = (g.s - m.at) / 0.075; scale += 0.75 * Math.exp(-d * d); }
-    }
-    out[3] = scale;
-    return out;
   }
 }

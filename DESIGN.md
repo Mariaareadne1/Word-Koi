@@ -1,40 +1,34 @@
 # Design notes
 
-## The idea
+## What changed from the first version
 
-Text art usually freezes a picture into characters. Here the characters come first: you give the pond your words and they become the animal. That gives everyone a pond that is theirs, and a reason to send it.
+The first version put koi made of typed words on top of realistic water. The two looks fought each other, the fish kept turning back into a title, and a toolbar sat over the pond. This version keeps only the movement of the water and rebuilds the rest.
 
-## Decisions
+- **One material.** Every pixel you see belongs to a character or the background. There are no fills behind the fish.
+- **The grid never moves.** Fish are not made of letters that fly around. They pass under the grid and the characters change.
+- **Three colors with a job.** Koi are white and vermilion, pads are green, water is a dim gray-blue.
+- **No interface.** The pond fills the page. You tap it.
 
-**The words stay readable on the fish.** Type runs in rows along the spine, nose to tail, so a koi swimming left reads like a line of text. Picking characters by brightness, the way ASCII art does, would look like a fish sooner and say nothing.
+## Picking a character
 
-**Letters plus a thin skin.** When two fish crossed in the first build, their letters mixed and neither could be read. Now each koi has a translucent body in a darker shade of its own coat, and nearer fish cover farther ones. The skin fades when the letters are knocked loose, so stirring really looks like it takes the fish apart.
+Usual ASCII art picks by brightness alone. Here each cell is measured in six parts, and each character is described by how much ink it has in the same six parts. The closest match wins, so an edge running down to the left finds a `/` by itself.
 
-**Smaller type around the outline.** Straight rows leave a stepped edge. One line of small type follows the silhouette and cleans it up.
+## Swimming
 
-**The same letters make both things.** The big word is not a separate title. Each small letter has a place on a fish and a place in the word, and moves between them. Calling the koi back is the same animation in reverse.
+- Koi beat their tail a few times and then glide. Speed comes from the beats and drains away in the water.
+- The nose leads and every joint follows the one ahead. The tail beat is a wave that grows toward the tail.
+- Slow fish can only turn slowly.
+- Side fins fold in when a fish pushes and open when it glides or brakes.
 
-**They eat punctuation.** Fish food made of commas keeps the pond in one material. A swallowed mark travels down the body as a bulge and then replaces one of the dots between words.
+## Feeding
 
-**A word always gets the same coat.** Markings are seeded by the word, so your name has a koi. Varieties are real ones, because koi keepers have already solved how to make a fish look good from above.
-
-**Turning is tied to speed.** A fish that can spin in place looks like a cursor. Here a slow fish turns slowly, and the body follows the path of the head with a limit on how far it can bend.
-
-## Trade-offs
-
-- Ripples run on a small grid on the CPU. That is coarser than a GPU version, but fish and lily pads can read it, and it works the same everywhere.
-- Fish pass over each other instead of avoiding every collision. Real koi pile up at feeding time too.
-- Past eight words the rest is ignored. The words get too small to read as letters.
-- Emoji keep their own colors, so an emoji koi has no markings.
-- Only Latin letters ship with the font. Other scripts use a rounded font from the device.
+Each fish notices at its own time. It swims over, stops beating, comes up to the surface and drifts the last stretch. Koi suck food in instead of biting, so the pellet is pulled to the mouth. Then the fish loses interest for a moment. One pellet belongs to one fish.
 
 ## Access
 
-- Everything works from the keyboard: type, Enter, Feed, Call back, Picture.
-- With reduced motion on, fish swim at about a third of the speed, ripples are smaller, and the surface stays still.
-- What the koi spell is announced to screen readers.
+- Space and Enter feed the fish.
+- With reduced motion on, fish swim slower and ripples are smaller.
 
-## Next
+## Not checked yet
 
-- Sound: a soft plop for food.
-- Measure frame rate on real phones. It was built and filmed without a GPU.
+Frame rate on a real phone and laptop. It was built on a machine without a graphics card.

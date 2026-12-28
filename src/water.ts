@@ -33,7 +33,7 @@ export class Water {
       const row = j * w;
       for (let i = row + 1; i < row + w - 1; i++) {
         const lap = a[i - 1] + a[i + 1] + a[i - w] + a[i + w] - 4 * a[i];
-        b[i] = (a[i] * 2 - b[i] + lap * 0.22 - (a[i] - b[i]) * 0.0) * 0.988;
+        b[i] = (a[i] * 2 - b[i] + lap * 0.22) * 0.988;
       }
     }
     this.a = b;

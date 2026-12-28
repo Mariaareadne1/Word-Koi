@@ -1,14 +1,10 @@
 # Word Koi
 
-Type anything and your letters turn into koi. Every fish is made only of the words you typed.
+A koi pond made only of text. Water, fish and lily pads are one grid of characters, and everything moves by the characters changing.
 
-- **Type** and the letters gather on the water to spell it, then swim off. One koi per word, more if you only wrote a few.
-- **Tap** to feed them. They eat punctuation, and what they eat shows up in the text on their backs.
-- **Drag** to stir. Letters come loose from the fish and find their way back.
-- **Call back** and they spell your words again.
-- **Picture** makes a card of your pond. The link carries your words, so `#happy-new-year` opens that pond.
-
-The same word always gets the same markings.
+- **Tap** the water to drop food. Space or Enter does the same.
+- **Move** across it to make ripples.
+- **Drag** fast and the fish scatter.
 
 ## Run it
 
@@ -20,17 +16,16 @@ npm run build        # relative paths, runs from any folder
 npm run build:site   # for mariashowalter.com/word-koi/
 ```
 
-`scripts/film.mjs` films the demo frame by frame while `npm run dev` is running. It needs Playwright and ffmpeg.
+`scripts/check.mjs` pokes at a production build (`npm run preview`) and `scripts/look.mjs` takes stills. Both need Playwright.
 
 ## Where things are
 
 | File | What it does |
 |---|---|
-| `src/koi.ts` | Setting the type on the body, swimming, eating, fins |
-| `src/varieties.ts` | Coats for seven real koi varieties |
-| `src/pond.ts` | Spelling words, stirring, feeding, putting a frame together |
+| `src/koi.ts` | How a koi swims, turns, eats and gets scared |
+| `src/pond.ts` | The fish, food and lily pads together |
 | `src/water.ts` | Ripples |
-| `src/pads.ts` | Lily pads and lotus |
-| `src/render.ts` | WebGL 2, no libraries |
+| `src/ascii.ts` | The characters, and where each one has ink |
+| `src/render.ts` | Paints the pond small, then picks a character for every cell |
 
 See [DESIGN.md](DESIGN.md) for decisions and [CREDITS.md](CREDITS.md) for sources.

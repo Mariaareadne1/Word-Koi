@@ -4,37 +4,15 @@
     <meta charset="utf-8" />
     <title>Word Koi</title>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="Type anything and your letters turn into koi made of text. Feed them commas, stir the water, and call them back to spell it again." />
+    <meta name="description" content="A koi pond made only of text. Tap the water to feed the fish." />
     <meta property="og:title" content="Word Koi" />
-    <meta property="og:description" content="Type anything and your letters turn into koi." />
-    <meta name="theme-color" content="#1c7f82" />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%231c7f82'/%3E%3Ccircle cx='13' cy='11' r='5' fill='%23fff7ef'/%3E%3Cpath d='M18 11c0 7-3 10-8 13 2-4 3-6 3-9' fill='%23ff4a2e'/%3E%3C/svg%3E" />
+    <meta property="og:description" content="A koi pond made only of text." />
+    <meta name="theme-color" content="#060c0e" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23060c0e'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='monospace' font-weight='700' font-size='17' fill='%23ee4a22'%3E%3E%26lt;%3C/text%3E%3C/svg%3E" />
+    <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
-    <canvas id="pond" role="img" aria-label="A pond seen from above. Koi made of letters swim between lily pads."></canvas>
-    <p id="hint">Tap to feed them commas. Drag to stir.</p>
-    <main id="dock">
-      <h1 class="sr">Word Koi</h1>
-      <form id="form" autocomplete="off">
-        <label class="sr" for="words">Your words</label>
-        <input id="words" type="text" maxlength="48" placeholder="type anything" enterkeyhint="done" autocapitalize="off" spellcheck="false" />
-      </form>
-      <div id="acts">
-        <button id="feed" type="button">Feed</button>
-        <button id="call" type="button" aria-pressed="false">Call back</button>
-        <button id="shoot" type="button">Picture</button>
-      </div>
-    </main>
-    <dialog id="card" aria-label="Picture of your pond">
-      <img id="shot" alt="Your pond" />
-      <div class="row">
-        <a id="save" download="word-koi.png">Save picture</a>
-        <button id="link" type="button">Copy link</button>
-        <button id="close" type="button">Back to the pond</button>
-      </div>
-    </dialog>
+    <canvas id="pond" tabindex="0" role="img" aria-label="Koi swimming in a pond, seen from above, drawn entirely in text characters. Tap the water, or press Space, to feed them."></canvas>
     <p id="fail" hidden>This pond needs WebGL 2. Try a newer browser, or turn on hardware acceleration.</p>
-    <p class="sr" id="say" aria-live="polite"></p>
-    <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
