@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "vite --port 5510",
     "build": "tsc --noEmit && vite build",
-    "build:site": "tsc --noEmit && vite build --base=/word-koi/",
+    "build:site": "tsc --noEmit && vite build --mode site --base=/word-koi/ --outDir dist-site --emptyOutDir && node scripts/folders.mjs dist-site",
     "preview": "vite preview --port 4510",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
