@@ -26,12 +26,15 @@ float caustic(vec2 q,float t){
   return pow(1.-smoothstep(0.,.46,web(q*2.1,t*.5)),2.)*.75+pow(1.-smoothstep(0.,.4,web(q*3.7+5.,t*.38+3.)),2.)*.35; }
 `;
 
+// Part of the page can ask for still, dark water so words can sit on it.
+const HUSHED = `float hushed(float y){ return hush.w*smoothstep(hush.x-hush.z,hush.x,y)*(1.-smoothstep(hush.y,hush.y+hush.z,y)); }`;
+
 const FLOOR = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o;
-uniform vec2 size; uniform float t,unit; uniform sampler2D hgt; uniform vec2 hs;
+uniform vec2 size; uniform float t,unit,cam; uniform sampler2D hgt; uniform vec2 hs;
 ${LIGHT}
 void main(){
-  vec2 px=uv*size,hu=px/hs,e=1./vec2(textureSize(hgt,0)); float c=texture(hgt,hu).r;
+  vec2 px=uv*size-vec2(0,cam),hu=px/hs,e=1./vec2(textureSize(hgt,0)); float c=texture(hgt,hu).r;
   float r=texture(hgt,hu+vec2(e.x,0)).r,l=texture(hgt,hu-vec2(e.x,0)).r,d=texture(hgt,hu+vec2(0,e.y)).r,u=texture(hgt,hu-vec2(0,e.y)).r;
   vec2 q=px/unit; float pool=.25+1.15*smoothstep(.28,.72,fbm(q*.8+t*.025));
   float k=caustic(q+vec2(r-l,d-u)*.35,t)*pool;
@@ -44,8 +47,9 @@ in vec2 p; in vec2 n; in vec3 q; uniform vec2 size,off; out vec2 sv; out vec2 nr
 void main(){ sv=q.xy; kind=q.z; nrm=n; px=p; gl_Position=vec4((p+off)/size*vec2(2,-2)+vec2(-1,1),0,1); }`;
 const FISH_FS = `#version 300 es
 precision highp float; in vec2 sv,nrm,px; flat in float kind; out vec4 o;
-uniform float t,unit,coat,seed,depth,shadow,gulp;
+uniform float t,unit,coat,seed,depth,shadow,gulp,cam; uniform vec4 hush;
 ${LIGHT}
+${HUSHED}
 void main(){
   float s=sv.x,v=sv.y,a=1.; vec3 c; const vec3 W=vec3(.96,.94,.89),R=vec3(.97,.27,.09);
   if(kind<.5){
@@ -75,12 +79,11 @@ void main(){
   }
   c*=.80+.5*caustic(px/unit,t)*(1.-depth*.4);
   c=mix(c,c*vec3(.34,.50,.54),depth*.85);
+  a*=1.-hushed(px.y+cam);
   if(shadow>0.){ o=vec4(0,0,0,a*shadow); return; }
   o=vec4(c*a,a);
 }`;
 
-// Part of the page can ask for still, dark water so words can sit on it.
-const HUSHED = `float hushed(float y){ return hush.w*smoothstep(hush.x-hush.z,hush.x,y)*(1.-smoothstep(hush.y,hush.y+hush.z,y)); }`;
 const QUIET = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o; uniform vec2 size; uniform vec4 hush;
 ${HUSHED}
@@ -88,20 +91,20 @@ void main(){ o=vec4(0,0,0,hushed(uv.y*size.y)); }`;
 
 const TOP = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o;
-uniform vec2 size; uniform float t,unit; uniform vec4 pads[${MAX_PADS}]; uniform int np; uniform vec3 food[${MAX_FOOD}]; uniform int nf; uniform sampler2D word; uniform float wordY; uniform vec4 hush;
+uniform vec2 size; uniform float t,unit; uniform float cam; uniform vec4 pads[${MAX_PADS}]; uniform int np; uniform vec3 food[${MAX_FOOD}]; uniform int nf; uniform sampler2D word; uniform float wordY; uniform vec4 hush;
 ${LIGHT}
 ${HUSHED}
 void main(){
-  vec2 px=uv*size; vec4 c=vec4(0);
+  vec2 px=uv*size-vec2(0,cam); vec4 c=vec4(0);
   for(int i=0;i<np;i++){ // shadows first
-    vec2 d=px-pads[i].xy-vec2(.05,.075)*unit; c.a=max(c.a,.72*(1.-smoothstep(.86,1.08,length(d)/pads[i].z))*(1.-hushed(px.y))); }
+    vec2 d=px-pads[i].xy-vec2(.05,.075)*unit; c.a=max(c.a,.72*(1.-smoothstep(.86,1.08,length(d)/pads[i].z))*(1.-hushed(px.y+cam))); }
   // A word lying in the water: solid along the top, going under toward the bottom.
   vec2 wo=vec2(.035,.055)*unit/size; c.a=max(c.a,.6*texture(word,uv-wo-vec2(0,wordY/size.y)).r);
   vec2 wu=uv-vec2(0,wordY/size.y); vec4 wd=texture(word,wu); float sink=mix(1.,.34,smoothstep(.35,1.,wd.g/max(wd.r,.01)));
   c=mix(c,vec4(mix(vec3(.97,.94,.88),vec3(.97,.27,.09),smoothstep(.575,.60,fbm(wu*size/unit*2.1+11.)))*(.96+.30*caustic(px/unit,t)),1),wd.r*sink);
   for(int i=0;i<nf;i++){ float d=length(px-food[i].xy)/food[i].z; float a=1.-smoothstep(.75,1.,d);
     c=mix(c,vec4(vec3(.98,.80,.50)*(1.05-.35*d),1),a); }
-  float open=1.-hushed(px.y);
+  float open=1.-hushed(px.y+cam);
   for(int i=0;i<np;i++){
     vec2 d=px-pads[i].xy; float r=length(d)/pads[i].z; if(r>1.05)continue;
     float an=atan(d.y,d.x)-pads[i].w; an=atan(sin(an),cos(an));
@@ -116,11 +119,11 @@ void main(){
 
 const PICK = `#version 300 es
 precision highp float; in vec2 uv; out vec4 o;
-uniform sampler2D scene,hgt,shape; uniform vec2 grid,size,hs; uniform int count; uniform float unit;
+uniform sampler2D scene,hgt,shape; uniform vec2 grid,size,hs; uniform int count; uniform float unit,cam;
 float lum(vec3 c){ return mix(dot(c,vec3(.3,.55,.15)),max(c.r,max(c.g,c.b)),.8); }
 float h1(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
 void main(){
-  vec2 cell=floor(vec2(uv.x,uv.y)*grid),mid=(cell+.5)/grid; vec2 e=1./vec2(textureSize(hgt,0)),hu=mid*size/hs;
+  vec2 cell=floor(vec2(uv.x,uv.y)*grid),mid=(cell+.5)/grid; vec2 e=1./vec2(textureSize(hgt,0)),hu=(mid*size-vec2(0,cam))/hs;
   vec2 g=vec2(texture(hgt,hu+vec2(e.x,0)).r-texture(hgt,hu-vec2(e.x,0)).r,texture(hgt,hu+vec2(0,e.y)).r-texture(hgt,hu-vec2(0,e.y)).r);
   vec2 bend=clamp(g*unit*.10,-14.,14.)/size; float shine=pow(clamp(dot(g,vec2(-.55,-.83))*2.2,0.,1.),2.)*.55;
   float L[6]; vec3 sum=vec3(0);
@@ -196,6 +199,39 @@ void main(){
   o=vec4(mix(mix(dry,water,in_),vec3(.07,.36,.54),m.g*(1.-smoothstep(-.02,.14,d))),1);
 }`;
 
+// A dark pond set into a white page. Whatever crosses the edge flips: light
+// characters on ink become ink characters on paper. The name flips too, and the
+// fish flip once more when they pass over it.
+const FLIP = `#version 300 es
+precision highp float; out vec4 o; uniform sampler2D pick,atlas,hgt,mask; uniform vec2 cell,hs,band; uniform float high,t,unit,dpr,cam; uniform vec4 ponds[6];
+${LIGHT}
+float h1(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+// distance outside the bank in koi lengths. A pond is a lumpy ellipse.
+float bank(vec2 at,vec4 e){ vec2 v=(at-e.xy)/e.zw; float r=length(v),a=atan(v.y,v.x);
+  r+=.055*sin(a*2.+.7)+.045*sin(a*3.+2.1)+.02*sin(a*5.+t*.12); return (r-1.)*min(e.z,e.w)/unit; }
+void main(){
+  ivec2 px=ivec2(gl_FragCoord.x,high-gl_FragCoord.y),cs=ivec2(cell),c=px/cs; ivec2 g=textureSize(pick,0);
+  vec4 k=texelFetch(pick,ivec2(min(c.x,g.x-1),g.y-1-min(c.y,g.y-1)),0); int id=int(k.a*255.);
+  float ink=texelFetch(atlas,ivec2(id*cs.x+px.x%cs.x,px.y%cs.y),0).r;
+  vec2 at=(vec2(c)+.5)*cell/dpr,q=(at-vec2(0,cam))/unit; float lift=texture(hgt,(at-vec2(0,cam))/hs).r;
+  float d=9.; for(int i=0;i<6;i++) if(ponds[i].z>0.) d=min(d,bank(at,ponds[i])); d+=.12*(n1(q*3.+t*.08)-.5)-.16*lift;
+  float grain=.55*n1(q*13.+vec2(t*.10,-t*.13))+.45*h1(vec2(c));
+  float wet=step(grain,1.-smoothstep(-.09,.09,d));
+  float y=float(px.y)-band.x; float name=y<0.||y>band.y?0.:texture(mask,vec2(gl_FragCoord.x/float(textureSize(mask,0).x),y/band.y)).r;
+  const vec3 INK=vec3(.0235,.047,.055),PAPER=vec3(.985,.985,.972);
+  float hi=max(k.r,max(k.g,k.b)),sat=(hi-min(k.r,min(k.g,k.b)))/max(hi,.01);
+  float hue=smoothstep(.34,.55,sat)*smoothstep(.33,.46,hi),pale=smoothstep(.80,.93,k.r/max(k.b,.01))*(1.-hue)*smoothstep(.31,.40,hi);
+  float body=max(hue,pale); // a fish or a leaf, not water
+  float dark=mix(wet,1.-wet,name); // is it dark right behind this pixel?
+  vec3 back=mix(PAPER,INK,dark);
+  vec3 tint=k.r>k.g?vec3(.80,.14,.03):vec3(.27,.46,.20);
+  vec3 onPaper=mix(mix(vec3(.62),INK,smoothstep(.32,.85,hi)),tint*(1.25-.4*hi),hue);
+  // water only shows in the pond, with a little spray on the paper beside it
+  float water=mix(wet*(1.-name),(1.-wet)*(1.-name)*step(grain,1.-smoothstep(-.02,.26,d))*.6*(1.-smoothstep(.0,.28,d)),1.-wet);
+  vec3 chars=mix(onPaper,min(k.rgb*1.14,1.),dark);
+  o=vec4(mix(back,chars,ink*max(body,water)),1);
+}`;
+
 export class Renderer {
   private gl: WebGL2RenderingContext;
   private prog: Record<string, Prog> = {};
@@ -225,7 +261,7 @@ export class Renderer {
       for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS) || 0; i < n; i++) { const k = gl.getActiveUniform(p, i)!.name.replace('[0]', ''); u[k] = gl.getUniformLocation(p, k); }
       this.prog[name] = { p, u };
     };
-    make('floor', QUAD, FLOOR, ['p']); make('fish', FISH_VS, FISH_FS, ['p', 'n', 'q']); make('quiet', QUAD, QUIET, ['p']); make('top', QUAD, TOP, ['p']); make('pick', QUAD, PICK, ['p']); make('type', QUAD, TYPE, ['p']); make('shore', QUAD, SHORE, ['p']);
+    make('floor', QUAD, FLOOR, ['p']); make('fish', FISH_VS, FISH_FS, ['p', 'n', 'q']); make('quiet', QUAD, QUIET, ['p']); make('top', QUAD, TOP, ['p']); make('pick', QUAD, PICK, ['p']); make('type', QUAD, TYPE, ['p']); make('flip', QUAD, FLIP, ['p']); make('shore', QUAD, SHORE, ['p']);
     this.quad = gl.createVertexArray()!; gl.bindVertexArray(this.quad);
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
@@ -265,6 +301,10 @@ export class Renderer {
   split = 0;
   /** Set to put the pond under a white page. Pixels on screen, not CSS pixels, for the band. */
   paper: { shore: number; band: [number, number]; dpr: number } | null = null;
+  /** Set to sink dark ponds into a white page. Each is center x, y, half width, half height. */
+  flip: { ponds: number[]; band: [number, number]; dpr: number } | null = null;
+  /** How far down the canvas the pond has scrolled. */
+  cam = 0;
   /** Red cuts the letters out of the paper, green draws their outline. */
   setMask(art: HTMLCanvasElement) { const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.tex.mask); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, art); }
   /** Red is the ink. Green is how far down the letter it is, so the word can sink. */
@@ -323,33 +363,35 @@ export class Renderer {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R16F, water.w, water.h, 0, gl.RED, gl.FLOAT, water.a);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.sceneF); gl.viewport(0, 0, this.cols * SUBX, this.rows * SUBY); gl.disable(gl.BLEND);
-    let u = use('floor'); bind(0, 'hgt', u.hgt); gl.uniform2fv(u.size, size); gl.uniform2fv(u.hs, hs); gl.uniform1f(u.t, pond.t); gl.uniform1f(u.unit, pond.unit); fill();
+    let u = use('floor'); gl.uniform1f(u.cam, this.cam); bind(0, 'hgt', u.hgt); gl.uniform2fv(u.size, size); gl.uniform2fv(u.hs, hs); gl.uniform1f(u.t, pond.t); gl.uniform1f(u.unit, pond.unit); fill();
 
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     u = use('fish'); gl.uniform2fv(u.size, size); gl.uniform1f(u.t, pond.t); gl.uniform1f(u.unit, pond.unit);
     gl.bindVertexArray(this.mesh); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
-    const swim = (f: Koi) => {
+    const swim = (f: Koi, cam: number) => {
       this.build(f);
       gl.bufferData(gl.ARRAY_BUFFER, this.data.subarray(0, this.n * 7), gl.STREAM_DRAW);
-      gl.uniform1f(u.coat, f.coat); gl.uniform1f(u.seed, f.seed); gl.uniform1f(u.depth, this.paper ? f.depth * 0.3 : f.depth); gl.uniform1f(u.gulp, Math.min(1, f.gulp * 1.6));
+      gl.uniform1f(u.coat, f.coat); gl.uniform1f(u.seed, f.seed); gl.uniform1f(u.depth, this.paper || this.flip ? f.depth * 0.3 : f.depth); gl.uniform1f(u.gulp, Math.min(1, f.gulp * 1.6));
       const drop = (1.15 - f.depth) * f.len;
-      gl.uniform1f(u.shadow, 0.62); gl.uniform2f(u.off, drop * 0.12, drop * 0.17); gl.drawArrays(gl.TRIANGLES, 0, this.n);
-      gl.uniform1f(u.shadow, 0); gl.uniform2f(u.off, 0, 0); gl.drawArrays(gl.TRIANGLES, 0, this.n);
+      gl.uniform1f(u.shadow, 0.62); gl.uniform2f(u.off, drop * 0.12, drop * 0.17 + cam); gl.drawArrays(gl.TRIANGLES, 0, this.n);
+      gl.uniform1f(u.shadow, 0); gl.uniform2f(u.off, 0, cam); gl.drawArrays(gl.TRIANGLES, 0, this.n);
     };
-    [...pond.fish].sort((a, b) => b.depth - a.depth).forEach(swim);
+    // Under a white page the water stays and only the wandering fish keep out of the way.
+    gl.uniform1f(u.cam, this.cam); gl.uniform4fv(u.hush, this.flip ? this.hush : [0, 0, 1, 0]);
+    [...pond.fish].sort((a, b) => b.depth - a.depth).forEach((f) => swim(f, this.cam));
     if (this.hush[3] > 0) {
-      const q = use('quiet'); gl.uniform2fv(q.size, size); gl.uniform4fv(q.hush, this.hush); fill();
-      use('fish'); gl.bindVertexArray(this.mesh); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
-      pond.shown.forEach(swim);
+      if (!this.flip) { const q = use('quiet'); gl.uniform2fv(q.size, size); gl.uniform4fv(q.hush, this.hush); fill(); }
+      use('fish'); gl.uniform4fv(u.hush, [0, 0, 1, 0]); gl.bindVertexArray(this.mesh); gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
+      pond.shown.forEach((f) => swim(f, 0));
     }
-    u = use('top'); gl.uniform2fv(u.size, size); gl.uniform1f(u.t, pond.t); gl.uniform1f(u.unit, pond.unit);
+    u = use('top'); gl.uniform1f(u.cam, this.cam); gl.uniform2fv(u.size, size); gl.uniform1f(u.t, pond.t); gl.uniform1f(u.unit, pond.unit);
     gl.uniform4fv(u.pads, new Float32Array(pond.pads.flatMap((p) => [p.x, p.y, p.r, p.rot]))); gl.uniform1i(u.np, pond.pads.length);
     const food = pond.food.filter((p) => p.age > 0);
     if (food.length) gl.uniform3fv(u.food, new Float32Array(food.flatMap((p) => [p.x, p.y, pond.unit * 0.026])));
     bind(0, 'word', u.word); gl.uniform1f(u.wordY, this.wordY); gl.uniform4fv(u.hush, this.hush); gl.uniform1i(u.nf, food.length); fill();
 
     gl.disable(gl.BLEND); gl.bindFramebuffer(gl.FRAMEBUFFER, this.pickF); gl.viewport(0, 0, this.cols, this.rows);
-    u = use('pick'); bind(0, 'scene', u.scene); bind(1, 'hgt', u.hgt); bind(2, 'shape', u.shape);
+    u = use('pick'); gl.uniform1f(u.cam, this.cam); bind(0, 'scene', u.scene); bind(1, 'hgt', u.hgt); bind(2, 'shape', u.shape);
     gl.uniform2f(u.grid, this.cols, this.rows); gl.uniform2fv(u.size, size); gl.uniform2fv(u.hs, hs); gl.uniform1i(u.count, CHARS.length); gl.uniform1f(u.unit, pond.unit); fill();
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, this.canvas.width, this.canvas.height);
@@ -357,6 +399,11 @@ export class Renderer {
       const P = this.paper; u = use('shore'); bind(0, 'pick', u.pick); bind(1, 'atlas', u.atlas); bind(2, 'hgt', u.hgt); bind(3, 'mask', u.mask);
       gl.uniform2f(u.cell, this.cw, this.ch); gl.uniform1f(u.high, this.canvas.height); gl.uniform2fv(u.hs, hs); gl.uniform2fv(u.band, P.band);
       gl.uniform1f(u.t, pond.t); gl.uniform1f(u.unit, pond.unit); gl.uniform1f(u.shore, P.shore); gl.uniform1f(u.dpr, P.dpr); fill(); return;
+    }
+    if (this.flip) {
+      const P = this.flip; u = use('flip'); bind(0, 'pick', u.pick); bind(1, 'atlas', u.atlas); bind(2, 'hgt', u.hgt); bind(3, 'mask', u.mask);
+      gl.uniform2f(u.cell, this.cw, this.ch); gl.uniform1f(u.high, this.canvas.height); gl.uniform2fv(u.hs, hs); gl.uniform2fv(u.band, P.band); gl.uniform1f(u.cam, this.cam);
+      gl.uniform1f(u.t, pond.t); gl.uniform1f(u.unit, pond.unit); gl.uniform4fv(u.ponds, new Float32Array(24).map((_, i) => P.ponds[i] ?? 0)); gl.uniform1f(u.dpr, P.dpr); fill(); return;
     }
     u = use('type'); bind(0, 'pick', u.pick); bind(1, 'atlas', u.atlas); bind(2, 'scene', u.scene); gl.uniform1f(u.split, this.split * this.canvas.width); gl.uniform2f(u.cell, this.cw, this.ch); gl.uniform1f(u.high, this.canvas.height); fill();
   }

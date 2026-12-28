@@ -12,6 +12,7 @@ export class Pond implements World {
   w = 1; h = 1; t = 0;
   /** Fish turn back here instead of at the top edge. */
   top = 0;
+  left = 0;
   water = new Water();
   fish: Koi[] = [];
   /** Fish held still for showing, drawn over everything the page has quieted. */
@@ -23,7 +24,7 @@ export class Pond implements World {
   private r = rng(20261228);
   private acc = 0;
 
-  constructor(public calm = false, private corners: 'two' | 'one' | 'shore' = 'two') {}
+  constructor(public calm = false, private corners: 'two' | 'one' | 'shore' | 'none' = 'two') {}
 
   resize(w: number, h: number) {
     const ow = this.w, oh = this.h;
@@ -34,7 +35,7 @@ export class Pond implements World {
       const n = w * h < 420000 ? 5 : 6;
       for (let i = 0; i < n; i++) {
         const a = (i / n) * 6.28 + 0.6, k = 0.62 + 0.38 * this.r();
-        this.fish.push(new Koi(w * (0.5 + 0.34 * Math.cos(a) * k), this.top + (h - this.top) * (0.5 + 0.34 * Math.sin(a) * k), a + 1.9 + this.r() * 0.8,
+        this.fish.push(new Koi(this.left + (w - this.left) * (0.5 + 0.34 * Math.cos(a) * k), this.top + (h - this.top) * (0.5 + 0.34 * Math.sin(a) * k), a + 1.9 + this.r() * 0.8,
           len * (0.8 + 0.35 * this.r()), COATS[i], 3.1 + i * 7.7, rng(77 + i * 991)));
       }
     } else for (const f of this.fish) { f.x *= w / ow; f.y *= h / oh; f.len *= len / this.unit; }
@@ -49,8 +50,11 @@ export class Pond implements World {
       const y = this.shore;
 spots.splice(0, spots.length, [w * 0.07, y - L * 0.5, 0.2], [w * 0.33, y - L * 0.2, 0.17], [w * 0.72, y - L * 0.55, 0.24], [w * 0.95, y - L * 0.3, 0.16], [w * 0.05, y + L * 0.42, 0.21], [w * 0.15, y + L * 0.62, 0.12], [w * 0.93, y + L * 0.4, 0.24], [w * 0.82, y + L * 0.56, 0.11], [-L * 0.02, h - L * 0.2, 0.34]);
     }
-    this.pads = spots.map(([x, y, r], i) => ({ x, y, r: r * L, rot: i * 2.4 + 0.5, hx: x, hy: y, vx: 0, vy: 0, spin: 0 }));
+    if (this.corners === 'none') spots.length = 0;
+    this.pads = [...spots, ...this.extra.map(([x, y, r]) => [x * w, y * h, r])].map(([x, y, r], i) => ({ x, y, r: r * L, rot: i * 2.4 + 0.5, hx: x, hy: y, vx: 0, vy: 0, spin: 0 }));
   }
+  /** More pads, placed as fractions of the pond. */
+  extra: [number, number, number][] = [];
   unit = 200;
   /** Height of the waterline, for the page that has one. */
   shore = 0;
